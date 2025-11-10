@@ -1,0 +1,239 @@
+groups:
+  - name: api_performance_alerts
+    interval: 30s
+    rules:
+      # High Error Rate Alert
+      - alert: HighErrorRate
+        expr: |
+          (sum(rate(http_requests_total{status=~"[45].."}[5m]))
+          / sum(rate(http_requests_total[5m]))) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+          category: availability
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} (threshold: 5%)"
+
+      # Critical Error Rate Alert
+      - alert: CriticalErrorRate
+        expr: |
+          (sum(rate(http_requests_total{status=~"[45].."}[5m]))
+          / sum(rate(http_requests_total[5m]))) > 0.15
+        for: 1m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "CRITICAL: Very high error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} (threshold: 15%)"
+
+      # High Response Time Alert
+      - alert: HighResponseTime
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le, endpoint)
+          ) > 1
+        for: 3m
+        labels:
+          severity: warning
+          category: performance
+        annotations:
+          summary: "High response time on {{ $labels.endpoint }}"
+          description: "95th percentile response time is {{ $value }}s on {{ $labels.endpoint }} (threshold: 1s)"
+
+      # Very High Response Time Alert
+      - alert: VeryHighResponseTime
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le, endpoint)
+          ) > 3
+        for: 1m
+        labels:
+          severity: critical
+          category: performance
+        annotations:
+          summary: "CRITICAL: Very high response time on {{ $labels.endpoint }}"
+          description: "95th percentile response time is {{ $value }}s on {{ $labels.endpoint }} (threshold: 3s)"
+
+      # High Request Rate (Possible Attack)
+      - alert: HighRequestRate
+        expr: sum(rate(http_requests_total[1m])) > 200
+        for: 2m
+        labels:
+          severity: warning
+          category: security
+        annotations:
+          summary: "Unusually high request rate detected"
+          description: "Request rate is {{ $value | humanize }} req/s (threshold: 200 req/s)"
+
+      # Low Request Rate (Possible Issue)
+      - alert: LowRequestRate
+        expr: sum(rate(http_requests_total[5m])) < 0.1
+        for: 5m
+        labels:
+          severity: info
+          category: availability
+        annotations:
+          summary: "Very low request rate detected"
+          description: "Request rate is {{ $value | humanize }} req/s. Service might be down or unreachable."
+
+      # Endpoint Specific High Error Rate
+      - alert: EndpointHighErrorRate
+        expr: |
+          (sum(rate(http_requests_total{status=~"[45].."}[5m])) by (endpoint)
+          / sum(rate(http_requests_total[5m])) by (endpoint)) > 0.1
+        for: 3m
+        labels:
+          severity: warning
+          category: availability
+        annotations:
+          summary: "High error rate on {{ $labels.endpoint }}"
+          description: "Error rate is {{ $value | humanizePercentage }} on {{ $labels.endpoint }} (threshold: 10%)"
+
+      # 5xx Server Errors
+      - alert: ServerErrors
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) by (endpoint) > 1
+        for: 2m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Server errors detected on {{ $labels.endpoint }}"
+          description: "{{ $value | humanize }} server errors per second on {{ $labels.endpoint }}"
+
+      # Slow Endpoint Performance Degradation
+      - alert: EndpointPerformanceDegradation
+        expr: |
+          (histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le, endpoint)
+          ) /
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[1h])) by (le, endpoint)
+          )) > 1.5
+        for: 5m
+        labels:
+          severity: warning
+          category: performance
+        annotations:
+          summary: "Performance degradation on {{ $labels.endpoint }}"
+          description: "Response time is 50% slower than 1-hour average on {{ $labels.endpoint }}"
+
+  - name: system_health_alerts
+    interval: 30s
+    rules:
+      # Service Down
+      - alert: ServiceDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "Service {{ $labels.job }} has been down for more than 1 minute"
+
+      # Prometheus Scrape Failures
+      - alert: PrometheusScrapeFailure
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: warning
+          category: monitoring
+        annotations:
+          summary: "Prometheus scrape failure for {{ $labels.job }}"
+          description: "Prometheus failed to scrape {{ $labels.job }} for 2 minutes"
+
+      # High Scrape Duration
+      - alert: HighScrapeDuration
+        expr: scrape_duration_seconds > 1
+        for: 3m
+        labels:
+          severity: warning
+          category: monitoring
+        annotations:
+          summary: "High scrape duration for {{ $labels.job }}"
+          description: "Scrape duration is {{ $value }}s for {{ $labels.job }}"
+
+  - name: load_testing_alerts
+    interval: 15s
+    rules:
+      # Load Test: Threshold Breached
+      - alert: LoadTestThresholdBreached
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[1m])) by (le)
+          ) > 2
+        for: 1m
+        labels:
+          severity: info
+          category: testing
+        annotations:
+          summary: "Load test threshold breached"
+          description: "p95 latency ({{ $value }}s) exceeded 2s threshold during load test"
+
+      # Load Test: High Concurrent Users
+      - alert: LoadTestHighConcurrency
+        expr: sum(rate(http_requests_total[30s])) > 100
+        for: 30s
+        labels:
+          severity: info
+          category: testing
+        annotations:
+          summary: "High concurrency detected during load test"
+          description: "Request rate is {{ $value | humanize }} req/s"
+
+      # Load Test: Error Spike
+      - alert: LoadTestErrorSpike
+        expr: |
+          (sum(rate(http_requests_total{status=~"[45].."}[1m]))
+          / sum(rate(http_requests_total[1m]))) > 0.2
+        for: 1m
+        labels:
+          severity: info
+          category: testing
+        annotations:
+          summary: "Error spike detected during load test"
+          description: "Error rate is {{ $value | humanizePercentage }} (threshold: 20%)"
+
+  - name: business_metrics_alerts
+    interval: 1m
+    rules:
+      # Anomaly: Sudden Traffic Drop
+      - alert: SuddenTrafficDrop
+        expr: |
+          (sum(rate(http_requests_total[5m]))
+          / sum(rate(http_requests_total[1h] offset 5m))) < 0.5
+        for: 5m
+        labels:
+          severity: warning
+          category: availability
+        annotations:
+          summary: "Sudden traffic drop detected"
+          description: "Current traffic is {{ $value | humanizePercentage }} of historical average"
+
+      # Anomaly: Traffic Spike
+      - alert: TrafficSpike
+        expr: |
+          (sum(rate(http_requests_total[2m]))
+          / sum(rate(http_requests_total[30m] offset 2m))) > 3
+        for: 2m
+        labels:
+          severity: info
+          category: capacity
+        annotations:
+          summary: "Traffic spike detected"
+          description: "Current traffic is {{ $value }}x higher than 30-minute average"
+
+      # Success Rate Below SLA
+      - alert: SuccessRateBelowSLA
+        expr: |
+          (sum(rate(http_requests_total{status=~"2.."}[10m]))
+          / sum(rate(http_requests_total[10m]))) < 0.95
+        for: 5m
+        labels:
+          severity: critical
+          category: sla
+        annotations:
+          summary: "Success rate below SLA (95%)"
+          description: "Success rate is {{ $value | humanizePercentage }} (SLA: 95%)"

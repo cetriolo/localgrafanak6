@@ -1,0 +1,10 @@
+.git
+.gitignore
+*.md
+k6-tests
+alloy
+grafana
+prometheus
+docker-compose.yml
+Dockerfile
+.dockerignore

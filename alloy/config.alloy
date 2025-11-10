@@ -1,0 +1,49 @@
+// Grafana Alloy Configuration for k6 and App Metrics
+
+// Prometheus remote write endpoint
+prometheus.remote_write "default" {
+  endpoint {
+    url = "http://prometheus:9090/api/v1/write"
+  }
+}
+
+// Scrape metrics from the Go application
+prometheus.scrape "app_metrics" {
+  targets = [{
+    __address__ = "app:8080",
+  }]
+
+  forward_to = [prometheus.remote_write.default.receiver]
+
+  scrape_interval = "10s"
+  scrape_timeout  = "5s"
+
+  metrics_path = "/metrics"
+}
+
+// Receive metrics from k6
+prometheus.receive_http "k6_metrics" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 9090
+  }
+
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+// Scrape Alloy's own metrics
+prometheus.scrape "alloy_metrics" {
+  targets = [{
+    __address__ = "localhost:12345",
+  }]
+
+  forward_to = [prometheus.remote_write.default.receiver]
+
+  scrape_interval = "15s"
+}
+
+// Logging configuration
+logging {
+  level  = "info"
+  format = "logfmt"
+}
